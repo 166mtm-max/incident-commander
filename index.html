@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MDWFP Incident Commander</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+    <style>
+        :root { --mdwfp-green: #1b4d3e; }
+        body { font-family: sans-serif; background: #f0f2f5; margin: 0; padding: 10px; }
+        .app-container { max-width: 900px; margin: auto; background: white; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); overflow: hidden; }
+        header { background: var(--mdwfp-green); color: white; padding: 20px; text-align: center; }
+        .section { padding: 20px; border-bottom: 1px solid #eee; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 5px; color: #555; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        canvas { border: 2px solid #333; background: white; width: 100%; height: auto; }
+        .btn { width: 100%; padding: 15px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        .btn-gps { background: #e67e22; color: white; }
+        .btn-draw { background: #3498db; color: white; margin-bottom: 5px; }
+        .btn-finalize { background: var(--mdwfp-green); color: white; font-size: 18px; margin-top: 20px; }
+        #sig-canvas { border: 1px solid #999; height: 150px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <header>
+        <h1>MDWFP Field Tool</h1>
+        <button class="btn btn-gps" onclick="getLocation()">📍 ACTIVATE FIELD GPS</button>
+    </header>
+
+    <div class="section">
+        <div class="grid">
+            <div><label>Agency Case #</label><input type="text" id="caseNum"></div>
+            <div><label>County</label><input type="text" id="county"></div>
+            <div><label>Body of Water</label><input type="text" id="water"></div>
+            <div><label>Victim Status</label>
+                <select id="vStatus">
+                    <option>Injured</option>
+                    <option>Deceased</option>
+                    <option>Missing</option>
+                </select>
+            </div>
+        </div>
+        <div class="grid" style="margin-top:10px;">
+            <div><label>Latitude</label><input type="text" id="lat" readonly></div>
+            <div><label>Longitude</label><input type="text" id="lng" readonly></div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Accident Scene Diagram</h3>
+        <button class="btn btn-draw" onclick="addBoat()">+ Add Vessel (V-1)</button>
+        <canvas id="diagramCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <div class="section">
+        <h3>Officer/Witness Signature</h3>
+        <canvas id="sig-canvas"></canvas>
+        <button class="btn" onclick="signaturePad.clear()">Clear Signature</button>
+    </div>
+
+    <div class="section">
+        <h3>Upload Official PDF Reports</h3>
+        <input type="file" id="pdfUpload" accept=".pdf">
+    </div>
+
+    <button class="btn btn-finalize" onclick="generateReport()">GENERATE FINAL PDF</button>
+</div>
+
+<script>
+    // Initialize Canvas & Signature Pad
+    const canvas = new fabric.Canvas('diagramCanvas');
+    const sigCanvas = document.getElementById('sig-canvas');
+    const signaturePad = new SignaturePad(sigCanvas);
+
+    function getLocation() {
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(p => {
+                document.getElementById('lat').value = p.coords.latitude.toFixed(6);
+                document.getElementById('lng').value = p.coords.longitude.toFixed(6);
+            });
+        }
+    }
+
+    function addBoat() {
+        const boat = new fabric.Path("M 0 15 Q 0 0 30 0 L 70 0 Q 100 0 100 15 Q 100 30 70 30 L 30 30 Q 0 30 0 15 Z", {
+            fill: '#1b4d3e', left: 100, top: 100, scaleX: 1.5, scaleY: 1.5
+        });
+        canvas.add(boat);
+    }
+
+    async function generateReport() {
+        const { PDFDocument } = PDFLib;
+        const pdfDoc = await PDFDocument.create();
+        
+        // Merge uploaded file
+        const file = document.getElementById('pdfUpload').files[0];
+        if (file) {
+            const donor = await PDFDocument.load(await file.arrayBuffer());
+            const pages = await pdfDoc.copyPages(donor, donor.getPageIndices());
+            pages.forEach(p => pdfDoc.addPage(p));
+        }
+
+        // Add Diagram Page
+        const page = pdfDoc.addPage([800, 600]);
+        const diagImg = await pdfDoc.embedPng(canvas.toDataURL());
+        page.drawImage(diagImg, { x: 50, y: 150, width: 700, height: 350 });
+
+        // Save
+        const bytes = await pdfDoc.save();
+        const blob = new Blob([bytes], { type: "application/pdf" });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = "MDWFP_Final.pdf";
+        link.click();
+    }
+</script>
+</body>
+</html>
